@@ -69,7 +69,15 @@ export default function ExecutiveSummaryTab({ data }: Props) {
   const novemberPeriodLabel = `Nov 1–${novemberDaysCovered}`;
   const novemberActualBackupSpend = totals['2026-11']?.total ?? 0;
   const novemberProjectedBackupSpend = novemberActualBackupSpend * daysInMonth('2026-11') / novemberDaysCovered;
-  const decemberProjectedBackupSpend = novemberProjectedBackupSpend * daysInMonth('2026-12') / daysInMonth('2026-11');
+  const decemberDaysCovered = data.partialMonthDays?.['2026-12'] ?? 0;
+  const decemberActualBackupSpend = totals['2026-12']?.total;
+  const hasDecemberActual = decemberActualBackupSpend !== undefined && decemberDaysCovered > 0;
+  const latestPeriodLabel = hasDecemberActual ? `Dec 1–${decemberDaysCovered}` : novemberPeriodLabel;
+  const decemberProjectedBackupSpend = hasDecemberActual
+    ? decemberActualBackupSpend * daysInMonth('2026-12') / decemberDaysCovered
+    : novemberProjectedBackupSpend * daysInMonth('2026-12') / daysInMonth('2026-11');
+  const novemberIsPartial = novemberDaysCovered < daysInMonth('2026-11');
+  const decemberIsPartial = !hasDecemberActual || decemberDaysCovered < daysInMonth('2026-12');
   const projectedBaselineCosts = getProjectedBaselineCosts(data);
   const comparisonRows = Array.from({ length: 12 }, (_, index) => `2026-${String(index + 1).padStart(2, '0')}`).map(month => {
     const month2025 = `2025-${month.slice(-2)}`;
@@ -82,12 +90,10 @@ export default function ExecutiveSummaryTab({ data }: Props) {
       backupCost2026,
       backupCostWithoutS3: projectedBaselineCosts[month],
       incomplete: month >= '2026-09',
-      basis: month === '2026-09' || month === '2026-10'
-        ? 'Invoice actual'
-        : month === '2026-11' || month === '2026-12'
+      basis: (month === '2026-11' && novemberIsPartial) || (month === '2026-12' && decemberIsPartial)
         ? 'Projected run rate*'
         : month >= '2026-09'
-          ? 'Atlas only*'
+          ? 'Invoice actual'
           : customerS3ChartTotals[month] !== undefined
             ? 'Invoice + S3 estimate'
             : 'Invoice actual',
@@ -107,17 +113,21 @@ export default function ExecutiveSummaryTab({ data }: Props) {
   const knownCustomerS3Spend = Object.values(customerS3ChartTotals).reduce((sum, value) => sum + value, 0)
     - ['2026-05', '2026-06', '2026-07', '2026-08'].reduce((sum, month) => sum + (totals[month]?.total || 0), 0);
   const backupSpend2025 = months2025.reduce((sum, month) => sum + (totals[month]?.total || 0), 0);
-  const knownBackupSpendToNovember = atlasBackupSpendJanToOct + novemberActualBackupSpend + knownCustomerS3Spend;
+  const knownBackupSpendToLatest = atlasBackupSpendJanToOct + novemberActualBackupSpend + (decemberActualBackupSpend ?? 0) + knownCustomerS3Spend;
   const projectedBackupSpend2026 = atlasBackupSpendJanToOct + novemberProjectedBackupSpend + decemberProjectedBackupSpend + knownCustomerS3Spend;
-  const ccbDiscountActualThroughNovember = ccbDiscountsJanToOct + (ccbDiscountByMonth['2026-11']?.ccbDiscount || 0);
+  const ccbDiscountActualThroughLatest = ccbDiscountsJanToOct + (ccbDiscountByMonth['2026-11']?.ccbDiscount || 0) + (ccbDiscountByMonth['2026-12']?.ccbDiscount || 0);
   const novemberProjectedCCBDiscount = (ccbDiscountByMonth['2026-11']?.ccbDiscount || 0) * daysInMonth('2026-11') / novemberDaysCovered;
-  const decemberProjectedCCBDiscount = novemberProjectedCCBDiscount * daysInMonth('2026-12') / daysInMonth('2026-11');
+  const decemberProjectedCCBDiscount = hasDecemberActual
+    ? (ccbDiscountByMonth['2026-12']?.ccbDiscount || 0) * daysInMonth('2026-12') / decemberDaysCovered
+    : novemberProjectedCCBDiscount * daysInMonth('2026-12') / daysInMonth('2026-11');
   const ccbDiscountProjected2026 = ccbDiscountsJanToOct + novemberProjectedCCBDiscount + decemberProjectedCCBDiscount;
   const defragActualThroughApril = ['2026-01', '2026-02', '2026-03', '2026-04']
     .reduce((sum, month) => sum + (decemberCCBNet - ccbDiscountByMonth[month].ccbGross), 0);
-  const s3ImplementationCost = -getS3ImplementationReview(data).varianceTotalFebruaryToNovember;
-  const benefitActualThroughNovember = defragActualThroughApril + ccbDiscountActualThroughNovember + s3ImplementationCost;
-  const projectedBenefits2026 = defragActualThroughApril + ccbDiscountProjected2026 + s3ImplementationCost;
+  const s3Review = getS3ImplementationReview(data);
+  const actualS3ImplementationCost = -s3Review.actualVarianceFebruaryToLatest;
+  const projectedS3ImplementationCost = -s3Review.varianceTotalFebruaryToLatest;
+  const benefitActualThroughLatest = defragActualThroughApril + ccbDiscountActualThroughLatest + actualS3ImplementationCost;
+  const projectedBenefits2026 = defragActualThroughApril + ccbDiscountProjected2026 + projectedS3ImplementationCost;
 
   const growthChart = {
     labels: yearRows.map(row => monthLabel(row.month)),
@@ -286,7 +296,7 @@ export default function ExecutiveSummaryTab({ data }: Props) {
       <section style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden', marginBottom: 24 }}>
         <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border)' }}>
           <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)', marginBottom: 6 }}>2025 vs 2026 Backup Cost Comparison</h2>
-          <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>January–December comparison. November and December 2026 use the {novemberPeriodLabel} run rate; September onward excludes unavailable customer S3 charges.</p>
+          <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>January–December comparison. {novemberIsPartial && 'November uses its month-to-date run rate. '} {decemberIsPartial ? `December uses the ${latestPeriodLabel} run rate.` : 'December is a full invoice month.'} September onward excludes unavailable customer S3 charges.</p>
         </div>
         <div className="scr" style={{ overflowX: 'auto' }}>
           <table style={{ minWidth: 800, tableLayout: 'fixed' }}>
@@ -310,8 +320,8 @@ export default function ExecutiveSummaryTab({ data }: Props) {
                   <td>{monthLabel(row.month)}</td>
                   <td style={{ textAlign: 'right', color: '#58a6ff' }}>{fmtCurrencyExact(row.backupCost2025)}</td>
                   <td style={{ textAlign: 'right' }}>
-                    <div style={{ fontWeight: 600, color: row.month === '2026-09' || row.month === '2026-10' || !row.incomplete ? '#3fb950' : 'var(--orange)', whiteSpace: 'nowrap' }}>{fmtCurrencyExact(row.backupCost2026)}{row.incomplete ? '*' : ''}</div>
-                    <div style={{ marginTop: 2, color: row.month === '2026-09' || row.month === '2026-10' ? 'var(--text2)' : row.incomplete ? 'var(--orange)' : 'var(--text2)', fontSize: 10, whiteSpace: 'nowrap' }}>{row.basis}</div>
+                    <div style={{ fontWeight: 600, color: row.basis === 'Projected run rate*' ? 'var(--orange)' : '#3fb950', whiteSpace: 'nowrap' }}>{fmtCurrencyExact(row.backupCost2026)}{row.incomplete ? '*' : ''}</div>
+                    <div style={{ marginTop: 2, color: row.basis === 'Projected run rate*' ? 'var(--orange)' : 'var(--text2)', fontSize: 10, whiteSpace: 'nowrap' }}>{row.basis}</div>
                   </td>
                   <td style={{ textAlign: 'right', color: '#d29922' }}>{fmtCurrencyExact(row.backupCostWithoutS3)}</td>
                 </tr>
@@ -337,8 +347,8 @@ export default function ExecutiveSummaryTab({ data }: Props) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 1, background: 'var(--border)' }}>
           {[
             { category: 'HISTORICAL', accent: '#58a6ff', label: '2025 full-year backup spend', value: fmtCurrency(backupSpend2025), detail: 'Atlas invoice totals, Jan–Dec' },
-            { category: `ACTUAL TO NOV ${novemberDaysCovered}`, accent: '#3fb950', label: `2026 known spend to ${novemberPeriodLabel}`, value: fmtCurrency(knownBackupSpendToNovember), detail: 'Atlas invoices + supplied S3 estimates' },
-            { category: 'PROJECTED', accent: 'var(--orange)', label: '2026 known spend projected to Dec 31', value: fmtCurrency(projectedBackupSpend2026), detail: 'Nov run rate for the rest of Nov and Dec' },
+            { category: `ACTUAL TO ${hasDecemberActual ? `DEC ${decemberDaysCovered}` : `NOV ${novemberDaysCovered}`}`, accent: '#3fb950', label: `2026 known spend to ${latestPeriodLabel}`, value: fmtCurrency(knownBackupSpendToLatest), detail: 'Atlas invoices + supplied S3 estimates' },
+            { category: 'PROJECTED', accent: 'var(--orange)', label: '2026 known spend projected to Dec 31', value: fmtCurrency(projectedBackupSpend2026), detail: `${hasDecemberActual ? 'December' : 'November'} run rate for remaining days` },
             { category: 'NO-S3 COMPARISON', accent: '#d29922', label: '2026 backup cost without S3 implementation', value: fmtCurrency(comparisonTotals.backupCostWithoutS3), detail: 'Sum of the comparison column, Jan–Dec' },
           ].map(metric => (
             <div key={metric.label} style={{ background: 'var(--surface)', padding: '12px 14px 14px', borderTop: `2px solid ${metric.accent}`, minWidth: 0 }}>
@@ -362,29 +372,29 @@ export default function ExecutiveSummaryTab({ data }: Props) {
               </tr>
               <tr>
                 <td>CCB discount savings</td>
-                <td style={{ color: 'var(--green)' }}>{fmtCurrencyExact(ccbDiscountActualThroughNovember)}</td>
+                <td style={{ color: 'var(--green)' }}>{fmtCurrencyExact(ccbDiscountActualThroughLatest)}</td>
                 <td style={{ color: 'var(--green)' }}>{fmtCurrencyExact(ccbDiscountProjected2026)}</td>
               </tr>
               <tr>
                 <td>S3 implementation cost</td>
-                <td style={{ color: s3ImplementationCost < 0 ? 'var(--red)' : 'var(--green)' }}>{fmtCurrencyExact(s3ImplementationCost)}</td>
-                <td style={{ color: s3ImplementationCost < 0 ? 'var(--red)' : 'var(--green)' }}>{fmtCurrencyExact(s3ImplementationCost)}</td>
+                <td style={{ color: actualS3ImplementationCost < 0 ? 'var(--red)' : 'var(--green)' }}>{fmtCurrencyExact(actualS3ImplementationCost)}</td>
+                <td style={{ color: projectedS3ImplementationCost < 0 ? 'var(--red)' : 'var(--green)' }}>{fmtCurrencyExact(projectedS3ImplementationCost)}</td>
               </tr>
               <tr>
-                <td>December benefit yet to be realized</td>
+                <td>Remaining projected benefit</td>
                 <td>—</td>
                 <td style={{ color: 'var(--text2)' }}>Yet to be realized</td>
               </tr>
               <tr className="totals-row">
                 <td><strong>Net benefits identified / projected</strong></td>
-                <td style={{ color: 'var(--green)' }}><strong>{fmtCurrencyExact(benefitActualThroughNovember)}</strong></td>
+                <td style={{ color: 'var(--green)' }}><strong>{fmtCurrencyExact(benefitActualThroughLatest)}</strong></td>
                 <td style={{ color: 'var(--green)' }}><strong>{fmtCurrencyExact(projectedBenefits2026)}</strong></td>
               </tr>
             </tbody>
           </table>
         </div>
         <div style={{ padding: '10px 20px 16px', color: 'var(--text2)', fontSize: 11, lineHeight: 1.6 }}>
-          Defragmentation savings are identified only through April; the 2026 column carries that amount without annualizing it. The {fmtCurrencyExact(s3ImplementationCost)} S3 impact is included in both actual and projected net benefits and reflects the review table's net variance, including the November run-rate estimate. CCB discount projection uses the {novemberPeriodLabel} daily rate for the rest of November and December. December benefits are yet to be realized. 2026 spend projections exclude customer S3 charges not supplied for September onward.
+          Defragmentation savings are identified only through April; the 2026 column carries that amount without annualizing it. S3 impact compares Atlas and supplied S3 costs against the baseline; the actual figure prorates the baseline for the partial month, while the projected figure uses the month-end run rate. CCB discount projection uses the {latestPeriodLabel} daily rate for remaining days. 2026 spend projections exclude customer S3 charges not supplied for September onward.
         </div>
       </section>
       <section style={{ padding: '24px 20px 28px', borderTop: '1px solid var(--border)' }}>

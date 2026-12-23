@@ -16,6 +16,20 @@ npm run import:invoices
 
 Apply the import to `data/dashboardData.json` and `data/discountData.json` with `npm run import:invoices -- --write`. Existing invoice months are replaced, not duplicated. Partial months are detected from usage dates, and invoice-level CCB discount savings are added to the discount history.
 
+To import specific invoices by usage month, pass their paths and a cutoff for that month. For example:
+
+```bash
+npm run import:invoices -- --write --through=2026-12-22 /path/to/first-invoice.csv /path/to/second-invoice.csv
+```
+
+The cutoff includes only usage dates in the specified month through that day. To include late-billed usage from a later invoice, pass all relevant invoices together with `--usage-month=YYYY-MM` and the cutoff for that month:
+
+```bash
+npm run import:invoices -- --write --usage-month=2026-11 --through=2026-11-30 /path/to/november.csv /path/to/december.csv
+```
+
+In usage-month mode, each supplied invoice contributes matching usage dates only. Supply each invoice once, and verify that records are not duplicated across invoices. Import different usage months separately.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

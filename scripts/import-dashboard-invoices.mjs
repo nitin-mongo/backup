@@ -11,7 +11,15 @@ const cutoffDate = cutoffArg?.slice('--through='.length) || null;
 if (cutoffDate && !/^\d{4}-\d{2}-\d{2}$/.test(cutoffDate)) {
   throw new Error(`Invalid cutoff date: ${cutoffDate}. Use --through=YYYY-MM-DD.`);
 }
-const inputPaths = process.argv.slice(2).filter(arg => arg !== '--write' && !arg.startsWith('--through='));
+const usageMonthArg = process.argv.find(arg => arg.startsWith('--usage-month='));
+const usageMonth = usageMonthArg?.slice('--usage-month='.length) || null;
+if (usageMonth && !/^\d{4}-(0[1-9]|1[0-2])$/.test(usageMonth)) {
+  throw new Error(`Invalid usage month: ${usageMonth}. Use --usage-month=YYYY-MM.`);
+}
+if (usageMonth && cutoffDate && !cutoffDate.startsWith(`${usageMonth}-`)) {
+  throw new Error('The cutoff date must be in the requested usage month.');
+}
+const inputPaths = process.argv.slice(2).filter(arg => arg !== '--write' && !arg.startsWith('--through=') && !arg.startsWith('--usage-month='));
 const invoicePaths = inputPaths.length
   ? inputPaths.map(file => path.resolve(file))
   : readdirSync(projectRoot).filter(file => /^invoice_.*\.csv$/i.test(file)).sort().map(file => path.join(projectRoot, file));
@@ -115,8 +123,9 @@ const discountData = JSON.parse(readFileSync(discountDataPath, 'utf8'));
 const parsedInvoices = invoicePaths.map(parseInvoice).sort((a, b) => a.month.localeCompare(b.month));
 const invoicesByMonth = new Map();
 for (const invoice of parsedInvoices) {
-  if (!invoicesByMonth.has(invoice.month)) invoicesByMonth.set(invoice.month, []);
-  invoicesByMonth.get(invoice.month).push(invoice);
+  const month = usageMonth || invoice.month;
+  if (!invoicesByMonth.has(month)) invoicesByMonth.set(month, []);
+  invoicesByMonth.get(month).push(invoice);
 }
 const invoices = [...invoicesByMonth.entries()].map(([month, monthInvoices]) => ({
   month,
@@ -128,10 +137,11 @@ const invoices = [...invoicesByMonth.entries()].map(([month, monthInvoices]) => 
       ? `${invoice.organizationName}/${row['Cluster']}`
       : row['Cluster'],
   }))).filter(row => {
-    if (!cutoffDate) return true;
+    if (!cutoffDate && !usageMonth) return true;
     const usageDate = getUsageMonthAndDay(row['Usage Date'] || '');
     if (!usageDate) return false;
-    return usageDate.month === cutoffDate.slice(0, 7) && Number(usageDate.day) <= Number(cutoffDate.slice(8, 10));
+    const targetMonth = usageMonth || cutoffDate.slice(0, 7);
+    return usageDate.month === targetMonth && (!cutoffDate || Number(usageDate.day) <= Number(cutoffDate.slice(8, 10)));
   }),
 }));
 const invoiceMonths = new Set();
@@ -211,6 +221,9 @@ for (const invoice of invoices) {
   }
 
   const coveredDays = usageDays.size || daysInMonth(invoice.month);
+  if (usageMonth && usageDays.size === 0) {
+    throw new Error(`No usage dates found for ${usageMonth} in the supplied invoices.`);
+  }
   partialMonthDays[invoice.month] = coveredDays;
   const isPartial = coveredDays < Math.floor(daysInMonth(invoice.month) * 0.85);
   if (isPartial) partialMonths.add(invoice.month);

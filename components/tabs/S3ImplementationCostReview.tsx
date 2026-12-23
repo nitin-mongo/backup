@@ -147,14 +147,15 @@ export function getS3ImplementationReview(data: DashboardData) {
   const novemberDaysCovered = data.partialMonthDays?.['2026-11'] ?? 14;
   const novemberDaysInMonth = daysInMonth('2026-11');
   const novemberActualCost = mt['2026-11']?.total ?? null;
+  const novemberIsPartial = novemberDaysCovered < novemberDaysInMonth;
   const novemberProjectedStorage = baselineAprStorage + baselineStorageGrowth * 7;
   const novemberPartialRow = {
     month: '2026-11',
-    periodStatus: 'partialForecast',
+    periodStatus: novemberIsPartial ? 'partialForecast' : 'atlasOnly',
     projectedStorage: novemberProjectedStorage,
     actualStorage: mt['2026-11']?.avgBackupGB ?? null,
     projectedCost: projectedBaselineCosts['2026-11'],
-    projectedMonthEndActualCost: novemberActualCost === null ? null : novemberActualCost * novemberDaysInMonth / novemberDaysCovered,
+    projectedMonthEndActualCost: novemberActualCost === null || !novemberIsPartial ? null : novemberActualCost * novemberDaysInMonth / novemberDaysCovered,
     atlasActualCost: novemberActualCost,
     actualCost: novemberActualCost,
     customerS3Cost: null,
@@ -163,23 +164,28 @@ export function getS3ImplementationReview(data: DashboardData) {
     atlasOnlySavings: null,
   };
   const decemberProjectedStorage = baselineAprStorage + baselineStorageGrowth * 8;
+  const decemberActualCost = mt['2026-12']?.total ?? null;
+  const decemberDaysCovered = data.partialMonthDays?.['2026-12'] ?? 0;
+  const decemberDaysInMonth = daysInMonth('2026-12');
+  const decemberIsPartial = decemberActualCost !== null && decemberDaysCovered > 0 && decemberDaysCovered < decemberDaysInMonth;
   const decemberProjectedRow = {
     month: '2026-12',
-    periodStatus: 'forecast',
+    periodStatus: decemberActualCost === null ? 'forecast' : decemberIsPartial ? 'partialForecast' : 'atlasOnly',
     projectedStorage: decemberProjectedStorage,
-    actualStorage: null,
+    actualStorage: mt['2026-12']?.avgBackupGB ?? null,
     projectedCost: projectedBaselineCosts['2026-12'],
-    projectedMonthEndActualCost: null,
-    atlasActualCost: null,
-    actualCost: null,
+    projectedMonthEndActualCost: decemberIsPartial ? decemberActualCost * decemberDaysInMonth / decemberDaysCovered : null,
+    atlasActualCost: decemberActualCost,
+    actualCost: decemberActualCost,
     customerS3Cost: null,
-    exportCost: null,
-    variance: null,
+    exportCost: mt['2026-12']?.totalExport ?? null,
+    variance: decemberActualCost === null ? null : (decemberIsPartial ? decemberActualCost * decemberDaysInMonth / decemberDaysCovered : decemberActualCost) - projectedBaselineCosts['2026-12'],
     atlasOnlySavings: null,
   };
   const reviewRows = [...historicalCostRows, ...implementationCostRows, octoberActualRow, novemberPartialRow, decemberProjectedRow];
-  const totalThroughNovember = reviewRows
-    .filter(row => row.month >= '2026-05' && row.month <= '2026-11')
+  const lastActualMonth = decemberActualCost === null ? '2026-11' : '2026-12';
+  const totalThroughLatest = reviewRows
+    .filter(row => row.month >= '2026-05' && row.month <= lastActualMonth)
     .reduce((totals, row) => ({
       projectedCost: totals.projectedCost + row.projectedCost,
       projectedMonthEndActualCost: totals.projectedMonthEndActualCost + (row.projectedMonthEndActualCost || 0),
@@ -189,15 +195,22 @@ export function getS3ImplementationReview(data: DashboardData) {
       actualCost: totals.actualCost + (row.actualCost || 0),
       variance: totals.variance + (row.variance ?? row.atlasOnlySavings ?? 0),
     }), { projectedCost: 0, projectedMonthEndActualCost: 0, atlasInvoiceCost: 0, customerS3Cost: 0, exportCost: 0, actualCost: 0, variance: 0 });
-  const varianceTotalFebruaryToNovember = reviewRows
-    .filter(row => row.month >= '2026-02' && row.month <= '2026-11')
+  const varianceTotalFebruaryToLatest = reviewRows
+    .filter(row => row.month >= '2026-02' && row.month <= lastActualMonth)
     .reduce((total, row) => total + Math.trunc(row.variance || 0), 0);
+  const actualVarianceFebruaryToLatest = reviewRows
+    .filter(row => row.month >= '2026-02' && row.month <= lastActualMonth)
+    .reduce((total, row) => {
+      if (row.periodStatus !== 'partialForecast' || row.actualCost === null) return total + Math.trunc(row.variance || 0);
+      const coveredDays = row.month === '2026-11' ? novemberDaysCovered : decemberDaysCovered;
+      return total + Math.trunc(row.actualCost - row.projectedCost * coveredDays / daysInMonth(row.month));
+    }, 0);
 
-  return { mt, baselineMonths, baselineStorageGrowth, baselineCostPerGB, spendChartData, spendChartRows, reviewRows, novemberDaysCovered, totalThroughNovember, varianceTotalFebruaryToNovember };
+  return { mt, baselineMonths, baselineStorageGrowth, baselineCostPerGB, spendChartData, spendChartRows, reviewRows, novemberDaysCovered, novemberIsPartial, decemberDaysCovered, decemberIsPartial, decemberActualCost, totalThroughLatest, varianceTotalFebruaryToLatest, actualVarianceFebruaryToLatest };
 }
 
 export default function S3ImplementationCostReview({ data, compactCostHeaders = false }: Props) {
-  const { mt, baselineMonths, baselineStorageGrowth, baselineCostPerGB, spendChartData, spendChartRows, reviewRows, novemberDaysCovered, totalThroughNovember, varianceTotalFebruaryToNovember } = getS3ImplementationReview(data);
+  const { mt, baselineMonths, baselineStorageGrowth, baselineCostPerGB, spendChartData, spendChartRows, reviewRows, novemberDaysCovered, novemberIsPartial, decemberDaysCovered, decemberIsPartial, decemberActualCost, totalThroughLatest, varianceTotalFebruaryToLatest } = getS3ImplementationReview(data);
   const columnWidths = compactCostHeaders
     ? ['7%', '12%', '12%', '13%', '12%', '10%', '8%', '7%', '9%', '10%']
     : ['7%', '11%', '11%', '11%', '10%', '9%', '8%', '8%', '14%', '11%'];
@@ -207,7 +220,7 @@ export default function S3ImplementationCostReview({ data, compactCostHeaders = 
       <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
         <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', marginBottom: 5 }}>S3 Implementation Cost Review</h3>
         <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.6 }}>
-          February–April defines the cost and storage baseline. October is a full invoice month; November actuals cover Nov 1–{novemberDaysCovered} with a 30-day run-rate estimate.
+          February–April defines the cost and storage baseline. {novemberIsPartial ? `November actuals cover Nov 1–${novemberDaysCovered} with a 30-day run-rate estimate.` : 'November is a full usage month.'} {decemberActualCost !== null && (decemberIsPartial ? `December actuals cover Dec 1–${decemberDaysCovered}, with a month-end run-rate estimate.` : 'December is a full invoice month.')}
         </p>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 1, background: 'var(--border)' }}>
@@ -293,19 +306,19 @@ export default function S3ImplementationCostReview({ data, compactCostHeaders = 
               <td style={{ textAlign: 'left', whiteSpace: 'nowrap' }}><strong>Total</strong></td>
               <td style={{ textAlign: 'right' }}>—</td>
               <td style={{ textAlign: 'right' }}>—</td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughNovember.projectedCost)}</strong></td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughNovember.projectedMonthEndActualCost)}</strong></td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyWhole(totalThroughNovember.atlasInvoiceCost)}</strong></td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughNovember.exportCost)}</strong></td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughNovember.customerS3Cost)}*</strong></td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyWhole(totalThroughNovember.actualCost)}</strong></td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong style={{ color: varianceTotalFebruaryToNovember > 0 ? 'var(--red)' : 'var(--green)' }}>{fmtCurrencyTruncated(Math.abs(varianceTotalFebruaryToNovember))}</strong></td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughLatest.projectedCost)}</strong></td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughLatest.projectedMonthEndActualCost)}</strong></td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyWhole(totalThroughLatest.atlasInvoiceCost)}</strong></td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughLatest.exportCost)}</strong></td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughLatest.customerS3Cost)}*</strong></td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyWhole(totalThroughLatest.actualCost)}</strong></td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong style={{ color: varianceTotalFebruaryToLatest > 0 ? 'var(--red)' : 'var(--green)' }}>{fmtCurrencyTruncated(Math.abs(varianceTotalFebruaryToLatest))}</strong></td>
             </tr>
           </tfoot>
         </table>
       </div>
       <div style={{ padding: '10px 20px 14px', fontSize: 11, color: 'var(--text2)', lineHeight: 1.6 }}>
-        Other Total-row amounts cover May–November; Actual vs Baseline nets February–November variances (positive red, negative green). November actual cost is through {`Nov 1–${novemberDaysCovered}`}, with projected actual estimated to a full month. Customer S3 charges for September–November are excluded. The red divider marks the S3 implementation start in May.
+        Other Total-row amounts cover May–{decemberActualCost === null ? 'November' : 'December'}; Actual vs Baseline nets February–{decemberActualCost === null ? 'November' : 'December'} variances, including any month-end run-rate estimate (positive red, negative green). Customer S3 charges for September onward are excluded. The red divider marks the S3 implementation start in May.
       </div>
     </div>
   );
