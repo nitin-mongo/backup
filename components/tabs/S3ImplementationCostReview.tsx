@@ -193,24 +193,22 @@ export function getS3ImplementationReview(data: DashboardData) {
       customerS3Cost: totals.customerS3Cost + (row.customerS3Cost || 0),
       exportCost: totals.exportCost + (row.exportCost || 0),
       actualCost: totals.actualCost + (row.actualCost || 0),
-      variance: totals.variance + (row.variance ?? row.atlasOnlySavings ?? 0),
-    }), { projectedCost: 0, projectedMonthEndActualCost: 0, atlasInvoiceCost: 0, customerS3Cost: 0, exportCost: 0, actualCost: 0, variance: 0 });
-  const varianceTotalFebruaryToLatest = reviewRows
-    .filter(row => row.month >= '2026-02' && row.month <= lastActualMonth)
+    }), { projectedCost: 0, projectedMonthEndActualCost: 0, atlasInvoiceCost: 0, customerS3Cost: 0, exportCost: 0, actualCost: 0 });
+  const varianceTotalFebruaryToNovember = reviewRows
+    .filter(row => row.month >= '2026-02' && row.month <= '2026-11')
     .reduce((total, row) => total + Math.trunc(row.variance || 0), 0);
-  const actualVarianceFebruaryToLatest = reviewRows
-    .filter(row => row.month >= '2026-02' && row.month <= lastActualMonth)
+  const actualVarianceFebruaryToNovember = reviewRows
+    .filter(row => row.month >= '2026-02' && row.month <= '2026-11')
     .reduce((total, row) => {
       if (row.periodStatus !== 'partialForecast' || row.actualCost === null) return total + Math.trunc(row.variance || 0);
-      const coveredDays = row.month === '2026-11' ? novemberDaysCovered : decemberDaysCovered;
-      return total + Math.trunc(row.actualCost - row.projectedCost * coveredDays / daysInMonth(row.month));
+      return total + Math.trunc(row.actualCost - row.projectedCost * novemberDaysCovered / daysInMonth(row.month));
     }, 0);
 
-  return { mt, baselineMonths, baselineStorageGrowth, baselineCostPerGB, spendChartData, spendChartRows, reviewRows, novemberDaysCovered, novemberIsPartial, decemberDaysCovered, decemberIsPartial, decemberActualCost, totalThroughLatest, varianceTotalFebruaryToLatest, actualVarianceFebruaryToLatest };
+  return { mt, baselineMonths, baselineStorageGrowth, baselineCostPerGB, spendChartData, spendChartRows, reviewRows, novemberDaysCovered, novemberIsPartial, decemberDaysCovered, decemberIsPartial, decemberActualCost, totalThroughLatest, varianceTotalFebruaryToNovember, actualVarianceFebruaryToNovember };
 }
 
 export default function S3ImplementationCostReview({ data, compactCostHeaders = false }: Props) {
-  const { mt, baselineMonths, baselineStorageGrowth, baselineCostPerGB, spendChartData, spendChartRows, reviewRows, novemberDaysCovered, novemberIsPartial, decemberDaysCovered, decemberIsPartial, decemberActualCost, totalThroughLatest, varianceTotalFebruaryToLatest } = getS3ImplementationReview(data);
+  const { mt, baselineMonths, baselineStorageGrowth, baselineCostPerGB, spendChartData, spendChartRows, reviewRows, novemberDaysCovered, novemberIsPartial, decemberDaysCovered, decemberIsPartial, decemberActualCost, totalThroughLatest, varianceTotalFebruaryToNovember } = getS3ImplementationReview(data);
   const columnWidths = compactCostHeaders
     ? ['7%', '12%', '12%', '13%', '12%', '10%', '8%', '7%', '9%', '10%']
     : ['7%', '11%', '11%', '11%', '10%', '9%', '8%', '8%', '14%', '11%'];
@@ -312,13 +310,13 @@ export default function S3ImplementationCostReview({ data, compactCostHeaders = 
               <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughLatest.exportCost)}</strong></td>
               <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyExact(totalThroughLatest.customerS3Cost)}*</strong></td>
               <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong>{fmtCurrencyWhole(totalThroughLatest.actualCost)}</strong></td>
-              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong style={{ color: varianceTotalFebruaryToLatest > 0 ? 'var(--red)' : 'var(--green)' }}>{fmtCurrencyTruncated(Math.abs(varianceTotalFebruaryToLatest))}</strong></td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><strong style={{ color: varianceTotalFebruaryToNovember > 0 ? 'var(--red)' : 'var(--green)' }}>{fmtCurrencyTruncated(Math.abs(varianceTotalFebruaryToNovember))}</strong></td>
             </tr>
           </tfoot>
         </table>
       </div>
       <div style={{ padding: '10px 20px 14px', fontSize: 11, color: 'var(--text2)', lineHeight: 1.6 }}>
-        Other Total-row amounts cover May–{decemberActualCost === null ? 'November' : 'December'}; Actual vs Baseline nets February–{decemberActualCost === null ? 'November' : 'December'} variances, including any month-end run-rate estimate (positive red, negative green). Customer S3 charges for September onward are excluded. The red divider marks the S3 implementation start in May.
+        Other Total-row amounts cover May–{decemberActualCost === null ? 'November' : 'December'}; Actual vs Baseline nets February–November variances and excludes December (positive red, negative green). Customer S3 charges for September onward are excluded. The red divider marks the S3 implementation start in May.
       </div>
     </div>
   );

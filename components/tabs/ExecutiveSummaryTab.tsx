@@ -124,8 +124,8 @@ export default function ExecutiveSummaryTab({ data }: Props) {
   const defragActualThroughApril = ['2026-01', '2026-02', '2026-03', '2026-04']
     .reduce((sum, month) => sum + (decemberCCBNet - ccbDiscountByMonth[month].ccbGross), 0);
   const s3Review = getS3ImplementationReview(data);
-  const actualS3ImplementationCost = -s3Review.actualVarianceFebruaryToLatest;
-  const projectedS3ImplementationCost = -s3Review.varianceTotalFebruaryToLatest;
+  const actualS3ImplementationCost = -s3Review.actualVarianceFebruaryToNovember;
+  const projectedS3ImplementationCost = -s3Review.varianceTotalFebruaryToNovember;
   const benefitActualThroughLatest = defragActualThroughApril + ccbDiscountActualThroughLatest + actualS3ImplementationCost;
   const projectedBenefits2026 = defragActualThroughApril + ccbDiscountProjected2026 + projectedS3ImplementationCost;
 
@@ -394,7 +394,7 @@ export default function ExecutiveSummaryTab({ data }: Props) {
           </table>
         </div>
         <div style={{ padding: '10px 20px 16px', color: 'var(--text2)', fontSize: 11, lineHeight: 1.6 }}>
-          Defragmentation savings are identified only through April; the 2026 column carries that amount without annualizing it. S3 impact compares Atlas and supplied S3 costs against the baseline; the actual figure prorates the baseline for the partial month, while the projected figure uses the month-end run rate. CCB discount projection uses the {latestPeriodLabel} daily rate for remaining days. 2026 spend projections exclude customer S3 charges not supplied for September onward.
+          Defragmentation savings are identified only through April; the 2026 column carries that amount without annualizing it. S3 impact compares Atlas and supplied S3 costs against the baseline through November and excludes December. CCB discount projection uses the {latestPeriodLabel} daily rate for remaining days. 2026 spend projections exclude customer S3 charges not supplied for September onward.
         </div>
       </section>
       <section style={{ padding: '24px 20px 28px', borderTop: '1px solid var(--border)' }}>
