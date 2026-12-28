@@ -277,25 +277,25 @@
       "contractActive": true
     },
     "2026-12": {
-      "grossTotal": 18116.42,
-      "netTotal": -6976.26,
-      "discount": 25092.68,
-      "discountPct": 138.5,
-      "ccbGross": 125463.37,
-      "ccbNet": 100370.7,
-      "ccbDiscount": 25092.67,
+      "grossTotal": 25083.03,
+      "netTotal": -6578.51,
+      "discount": 31661.54,
+      "discountPct": 126.2,
+      "ccbGross": 158307.71,
+      "ccbNet": 126646.17,
+      "ccbDiscount": 31661.54,
       "ccbDiscountPct": 20,
       "hasGrossData": true,
       "contractActive": true
     }
   },
   "summary": {
-    "totalGross": 2577896.95,
-    "totalNet": 2282074.79,
-    "totalDiscount": 295822.16,
+    "totalGross": 2584863.56,
+    "totalNet": 2282472.54,
+    "totalDiscount": 302391.02,
     "contractStart": "2026-01",
     "discountOnCCB": 20,
-    "postContractGross": 1076067.79,
-    "postContractDiscount": 295250.85
+    "postContractGross": 1083034.4,
+    "postContractDiscount": 301819.71
   }
 }
